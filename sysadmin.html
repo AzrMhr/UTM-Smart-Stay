@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UTM Smart Stay · System Admin Console</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body class="dk">
+<div id="sw"></div>
+<div class="ash">
+  <aside class="aside sys" id="aside"></aside>
+  <main class="amain" id="view"></main>
+</div>
+<div class="proto">Prototype · sample data</div>
+<script src="assets/data.js"></script>
+<script>
+document.getElementById('sw').innerHTML = switcher('y');
+let table = 'rooms', prop = 'all';
+const NAV=[['tables','🗄️','Database Tables'],['lock','🔒','Concurrency Lock Test'],['audit','📜','System Audit Logs'],['backup','💾','Backup & DB Reset']];
+function aside(cur){ return `<div style="display:flex;gap:10px;align-items:center"><div style="width:36px;height:36px;border-radius:10px;background:var(--green);display:grid;place-items:center;color:#fff">⌘</div><div><b style="color:#fff">System Admin</b><div class="mono" style="font-size:10px;color:#3DDC97">DB_INSPECTOR_PRIVILEGED</div></div></div>
+ <div class="who mono" style="background:#141a22;font-size:11px">ACTIVE OPERATOR<br><b style="color:#fff">sysadmin@utm-smartstay.internal</b><br><span style="color:#3DDC97">ROLE: SYSADMIN (READ/WRITE/RESET)</span></div>
+ ${NAV.map(([h,ic,l])=>`<a href="#${h}" class="${cur===h?'on':''}"><span>${ic}&nbsp; ${l}</span></a>`).join('')}`; }
+function rowsOf(t){
+  const allRooms=S.residences.flatMap(r=>S.rooms[r.id].map(x=>Object.assign({property_id:r.id,price_month:r.price},x)));
+  return {
+    rooms:[['room_id','property_id','floor / room_no','price_month','status'],allRooms.filter(x=>prop==='all'||x.property_id===prop).map(x=>[x.id,x.property_id,`F${x.floor} · ${x.no}`,'RM '+x.price_month,x.status])],
+    properties:[['id','short_code','campus','price_month','deposit','available_units'],S.residences.map(r=>[r.id,r.code,r.campus,r.price,r.deposit,avail(r.id)])],
+    users:[['matric_no','full_name','phone_e164','faculty','campus'],[[S.user.matric,S.user.name,S.user.phone,S.user.faculty,S.user.campus]]],
+    bookings:[['booking_code','room_id','student_matric','status','payment_ref'],S.bookings.map(b=>[b.code,b.room,b.matric,b.status,b.payRef||'NULL'])],
+    payments:[['reference','booking_code','amount','method','paid_at'],S.bookings.filter(b=>b.payRef).map(b=>[b.payRef,b.code,'RM '+resById(b.res).deposit,b.method||'FPX',b.paidAt])],
+    waitlist:[['id','property_id','position','student_matric','status'],S.waitlist.map(w=>[w.id,w.res,w.pos,w.matric,w.status])],
+    notifications:[['id','type','title','read'],S.notifications.map(n=>[n.id,n.type,n.title,n.read])],
+  }[t];
+}
+function badge(v){ const c={available:'green',booked:'',held:'amber',maintenance:'red',confirmed:'green',pending_payment:'amber',queued:'',offered:'amber'}[v]; return c!==undefined?`<span class="chip ${c}" style="font-size:10px">${String(v).toUpperCase()}</span>`:v; }
+function vTables(){
+  const tabs=['rooms','properties','users','bookings','payments','waitlist','notifications'];
+  const counts=tabs.map(t=>[t,rowsOf(t)[1].length]);
+  const [h,rows]=rowsOf(table);
+  return `<div class="grid4" style="grid-template-columns:repeat(7,1fr);margin-bottom:18px">${counts.map(([t,n])=>`<div class="astat" style="cursor:pointer" onclick="table='${t}';render()"><div class="l mono">table.${t}</div><div class="v" style="font-size:20px">${n} rows</div></div>`).join('')}</div>
+  <div class="card"><div class="row" style="justify-content:space-between"><div class="filters" style="margin:0">${tabs.map(t=>`<button class="chipbtn ${t===table?'on':''}" style="${t===table?'background:var(--green);border-color:var(--green)':'background:#1c222c;border-color:#2a3240;color:#cfd3dc'}" onclick="table='${t}';render()">${t}</button>`).join('')}</div>
+  ${table==='rooms'?`<select onchange="prop=this.value;render()" style="background:#1c222c;color:#cfd3dc;border-color:#2a3240"><option value="all">ALL PROPERTIES</option>${S.residences.map(r=>`<option value="${r.id}" ${prop===r.id?'selected':''}>${r.code}</option>`).join('')}</select>`:''}</div>
+  <table class="t" style="margin-top:14px"><tr>${h.map(x=>`<th>${x}</th>`).join('')}</tr>${rows.slice(0,40).map(r=>`<tr>${r.map(v=>`<td>${badge(v)}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="${h.length}" style="color:#7f8796">0 rows</td></tr>`}</table>
+  ${rows.length>40?`<div class="mono" style="font-size:11px;color:#7f8796;margin-top:8px">… ${rows.length-40} more rows</div>`:''}</div>`;
+}
+let race=null;
+function vLock(){
+  const free=S.residences.flatMap(r=>S.rooms[r.id]).filter(x=>x.status==='available');
+  return `<div class="eyebrow" style="color:#3DDC97">Concurrency lock race test · /sysadmin</div><h1 style="margin:4px 0 18px;color:#fff">Two students, one room, one winner</h1>
+  <div class="card"><div class="row" style="align-items:center"><select id="lk" style="background:#1c222c;color:#cfd3dc;border-color:#2a3240">${free.slice(0,12).map(x=>`<option>${x.id}</option>`).join('')}</select><button class="btn green" onclick="runRace()">▶ Run race test</button><span class="mono" style="font-size:11px;color:#7f8796">Fires two booking requests for the same room at the same moment.</span></div>
+  <div class="grid3" style="margin-top:18px;grid-template-columns:1fr 1fr 1fr">
+   <div class="astat"><div class="mono" style="font-size:18px;color:#fff">REQUEST 1</div><div class="mono" style="color:#7f8796">student A</div><div class="mono" style="margin-top:10px;color:${race?'#3DDC97':'#7f8796'}">${race?'✓ LOCK ACQUIRED':'waiting…'}</div></div>
+   <div class="astat"><div class="mono" style="font-size:18px;color:#fff">REQUEST 2</div><div class="mono" style="color:#7f8796">student B</div><div class="mono" style="margin-top:10px;color:${race?'#F5B83D':'#7f8796'}">${race?'✗ BLOCKED · status no longer available':'waiting…'}</div></div>
+   <div class="astat" style="border-color:${race?'#1F8A4C':'#232a35'};background:${race?'#0F3B25':'#161B23'};text-align:center"><div class="mono" style="color:#9fe7c3">ROOM</div><div class="mono" style="font-size:26px;color:#fff;font-weight:800">${race?race.room:'—'}</div><div class="mono" style="color:#fff">${race?'BOOKED':''}</div></div></div>
+  <div class="term" style="margin-top:16px">${race?race.log:'> ready'}</div></div>`;
+}
+function runRace(){ const id=document.getElementById('lk').value; const [rid]=id.split('-'); const x=S.rooms[rid].find(z=>z.id===id); const code='UTM-BK-'+rand5();
+  x.status='booked'; audit('SYSTEM','ROOM_BOOKED',`${id} by Request 1 · ${code}`); audit('SYSTEM','LOCK_REJECTED',`${id} · Request 2`); commit();
+  race={room:id,log:`> BEGIN atomic lock on ${id}\n> Request 1: status = available ✓  → booked · ${code}\n> Request 2: status = booked ✗  → rejected, no double booking written\n> ROOM_BOOKED ${id} by Request 1 · ${code}\n> both attempts written to audit_logs`}; render(); }
+function vAudit(){ return `<div class="eyebrow" style="color:#3DDC97">audit_logs</div><h1 style="margin:4px 0 18px;color:#fff">System Audit Logs</h1><div class="card"><table class="t"><tr><th>timestamp</th><th>actor_role</th><th>action</th><th>target</th></tr>${S.audit.slice(0,60).map(a=>`<tr><td>${a.ts}</td><td>${a.role}</td><td style="color:#3DDC97">${a.action}</td><td>${a.target}</td></tr>`).join('')}</table></div>`; }
+function vBackup(){ return `<div class="eyebrow" style="color:#3DDC97">Backup &amp; recovery</div><h1 style="margin:4px 0 18px;color:#fff">Backup &amp; DB Reset</h1>
+  <div class="grid3"><div class="card"><h2 style="color:#fff">Export rooms CSV</h2><div class="sub">All rooms with status</div><button class="btn green" onclick="dl('rooms.csv','room_id,property_id,floor,room_no,status\\n'+S.residences.flatMap(r=>S.rooms[r.id].map(x=>[x.id,r.id,x.floor,x.no,x.status].join(','))).join('\\n'),'text/csv')">⬇ rooms.csv</button></div>
+  <div class="card"><h2 style="color:#fff">Full DB snapshot</h2><div class="sub">Every table as JSON</div><button class="btn green" onclick="dl('utm_smart_stay_snapshot.json',JSON.stringify(S,null,1),'application/json')">⬇ snapshot.json</button></div>
+  <div class="card"><h2 style="color:#fff">Reset to seed data</h2><div class="sub">Clears all demo bookings, payments and changes</div><button class="btn" onclick="if(confirm('Reset the prototype to its starting data?')){Store.reset();S=Store.load();toast('Database reset to seed state');render()}">↺ Reset database</button></div></div>`; }
+function dl(name,txt,type){ const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([txt],{type})); a.download=name; a.click(); audit('SYSADMIN','EXPORT',name); commit(); toast(name+' downloaded'); }
+function render(){ const v=(location.hash||'#tables').slice(1); document.getElementById('aside').innerHTML=aside(v); document.getElementById('view').innerHTML=({tables:vTables,lock:vLock,audit:vAudit,backup:vBackup}[v]||vTables)(); }
+window.addEventListener('hashchange',render); render();
+</script>
+</body>
+</html>

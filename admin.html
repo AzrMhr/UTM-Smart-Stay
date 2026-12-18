@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UTM Smart Stay · Housing Admin</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div id="sw"></div>
+<div class="ash">
+  <aside class="aside" id="aside"></aside>
+  <main class="amain" id="view"></main>
+</div>
+<div class="ov" id="ov"><div class="modal" id="modal"></div></div>
+<div class="proto">Prototype · sample data</div>
+<script src="assets/data.js"></script>
+<script>
+document.getElementById('sw').innerHTML = switcher('a');
+let res = 'ktdi', locked = localStorage.getItem('adminIn') !== '1';
+const NAV = [['overview','📊','Occupancy Overview'],['grid','▦','Room & Floor Grid'],['bookings','🗂️','Student Bookings'],['waitlist','⏳','Waitlist Queue'],['reports','📈','Reports'],['moderation','⚑','Moderation']];
+function aside(cur){
+  const cnt = {grid:S.residences.reduce((a,r)=>a+S.rooms[r.id].length,0),bookings:S.bookings.length,waitlist:S.waitlist.filter(w=>w.status==='queued'||w.status==='offered').length,moderation:S.reports.filter(r=>r.status==='open').length};
+  return `<div style="display:flex;gap:10px;align-items:center"><div style="width:36px;height:36px;border-radius:10px;background:var(--red);display:grid;place-items:center;color:#fff;font-weight:800;font-size:11px">HEPA</div><div><b style="color:#fff">Housing Admin</b><div style="font-size:11px;opacity:.7">UTM Management Side</div></div></div>
+  <div class="who">🟢 <b style="color:#fff">Dr. Noraidah (HEPA Director)</b><div style="opacity:.7">admin@hepa.utm.my</div></div>
+  ${NAV.map(([h,ic,l])=>`<a href="#${h}" class="${cur===h?'on':''}"><span>${ic}&nbsp; ${l}</span>${cnt[h]!==undefined?`<span class="n">${cnt[h]}</span>`:''}</a>`).join('')}
+  <div style="flex:1"></div><a onclick="localStorage.removeItem('adminIn');location.reload()" style="cursor:pointer">⎋&nbsp; Lock admin session</a>`;
+}
+function head(k,t,extra=''){ return `<div class="row" style="justify-content:space-between;align-items:flex-end;margin-bottom:18px"><div><div class="eyebrow">${k}</div><h1 style="margin:4px 0 0;font-size:24px">${t}</h1></div><div>${extra}<span style="font-size:11px;color:var(--grey);margin-left:10px">● Synced live with Student Marketplace ( / )</span></div></div>`; }
+function stats(){
+  const all = S.residences.flatMap(r=>S.rooms[r.id]);
+  const conf = S.bookings.filter(b=>b.status==='confirmed');
+  const dep = conf.reduce((a,b)=>a+resById(b.res).deposit,0);
+  return {total:all.length,avail:all.filter(x=>x.status==='available').length,booked:all.filter(x=>x.status==='booked').length,held:all.filter(x=>x.status==='held').length,occ:Math.round(100*all.filter(x=>x.status!=='available').length/all.length),conf:conf.length,dep};
+}
+function vOverview(){
+  const s = stats();
+  return head('UTM Residential Management','Campus Occupancy &amp; Revenue Overview') + `
+  <div class="grid4" style="margin-bottom:18px">
+    <div class="astat"><div class="l">Total physical rooms</div><div class="v">${s.total}</div><div class="l">${s.avail} available now</div></div>
+    <div class="astat"><div class="l">Occupancy rate</div><div class="v">${s.occ}%</div><div class="l">${s.booked} booked · ${s.held} held</div></div>
+    <div class="astat"><div class="l">Confirmed bookings</div><div class="v">${s.conf}</div><div class="l">${S.waitlist.filter(w=>w.status==='queued').length} students in waitlists</div></div>
+    <div class="astat"><div class="l">Deposits collected</div><div class="v">RM ${s.dep}</div><div class="l">Simulated FPX / card / e-wallet</div></div>
+  </div>
+  <div class="card"><div class="row" style="justify-content:space-between"><h2>College &amp; Partner Residence Occupancy Breakdown</h2><a class="btn sec sm" href="#grid">Manage rooms →</a></div>
+  <table class="t" style="margin-top:12px"><tr><th>Residence</th><th>Campus</th><th>Monthly rate</th><th>Available</th><th>Booked / held</th><th>Status</th><th></th></tr>
+  ${S.residences.map(r=>{const rm=S.rooms[r.id];const a=avail(r.id);return `<tr><td><b>${r.name}</b> <span style="color:var(--grey);font-size:11px">${r.code}</span></td><td>${r.campus}</td><td>RM ${r.price}</td><td>${a}</td><td>${rm.length-a} / ${rm.length}</td><td><span class="chip ${a?'green':'amber'}">${a?'Available':'Waitlist open'}</span></td><td><a style="color:var(--red);font-weight:700;cursor:pointer" onclick="res='${r.id}';location.hash='#grid'">Edit floor grid</a></td></tr>`}).join('')}</table></div>`;
+}
+function vGrid(){
+  const r = resById(res), rooms = S.rooms[res];
+  const floors=[...new Set(rooms.map(x=>x.floor))];
+  return head('Room & Floor Grid', r.name, `<select onchange="res=this.value;render()">${S.residences.map(x=>`<option value="${x.id}" ${x.id===res?'selected':''}>${x.name}</option>`).join('')}</select>`) + `
+  <div class="grid2" style="grid-template-columns:2fr 1fr"><div class="card"><h2>Floor matrix</h2><div class="sub">Click a room to change its status. <span class="chip green">available</span> <span class="chip">booked</span> <span class="chip amber">held</span> <span class="chip red">maintenance</span></div>
+  ${floors.map(f=>`<div style="display:flex;gap:10px;align-items:center;margin-bottom:8px"><b style="width:60px;font-size:12px">Floor ${f}</b><div class="grid-floor" style="flex:1;grid-template-columns:repeat(${Math.max(4,rooms.filter(x=>x.floor===f).length)},1fr)">${rooms.filter(x=>x.floor===f).map(x=>`<div class="cell ${x.status}" onclick="cycle('${x.id}')">${x.no}<br><span style="font-weight:500;font-size:10px">${x.status}</span></div>`).join('')}</div></div>`).join('')}</div>
+  <div><div class="card"><h2>Bulk create rooms</h2><div class="sub">Existing room numbers are skipped</div>
+    <div class="grid2"><div><label class="f">Floor</label><input id="bc_f" type="number" value="6" style="width:100%"></div><div><label class="f">Block</label><input id="bc_b" value="M-01" style="width:100%"></div></div>
+    <div class="grid2"><div><label class="f">From room</label><input id="bc_a" type="number" value="1" style="width:100%"></div><div><label class="f">To room</label><input id="bc_z" type="number" value="4" style="width:100%"></div></div>
+    <button class="btn" style="width:100%;margin-top:12px" onclick="bulk()">Create rooms</button><div id="bc_msg" style="font-size:12px;margin-top:8px;color:var(--green)"></div></div>
+  <div class="card"><h2>Pricing</h2><label class="f">Monthly rate (RM)</label><input id="pr_m" type="number" value="${r.price}" style="width:100%"><label class="f">Deposit (RM)</label><input id="pr_d" type="number" value="${r.deposit}" style="width:100%">
+    <button class="btn" style="width:100%;margin-top:12px" onclick="r=resById(res);r.price=+document.getElementById('pr_m').value;r.deposit=+document.getElementById('pr_d').value;audit('ADMIN','PRICING_UPDATED',res);commit();toast('Rates updated · students see the new price now')">Save rates</button></div></div></div>`;
+}
+const ORDER=['available','booked','held','maintenance'];
+function cycle(id){ const x=S.rooms[res].find(z=>z.id===id); x.status=ORDER[(ORDER.indexOf(x.status)+1)%4]; audit('ADMIN','ROOM_STATUS_CHANGED',`${id} → ${x.status}`); commit(); render(); }
+function bulk(){ const g=i=>document.getElementById(i).value; const f=+g('bc_f'); let made=0, skip=0; for(let n=+g('bc_a');n<=+g('bc_z');n++){ const no=`${f}0${n}`; if(S.rooms[res].some(x=>x.no===no)){skip++;continue;} S.rooms[res].unshift({id:`${res}-${no}`,floor:f,no,status:'available',feats:['Study Desk'],block:g('bc_b')}); made++; } audit('ADMIN','ROOMS_BULK_CREATED',`${res} floor ${f} · ${made} rooms`); commit(); render(); document.getElementById('bc_msg').textContent=`${made} rooms created${skip?`, ${skip} skipped (already exist)`:''}.`; }
+function vBookings(){
+  const st={pending_payment:['amber','Pending payment'],confirmed:['green','Confirmed'],expired:['','Expired'],cancelled:['','Cancelled']};
+  return head('Student Bookings','All bookings') + `<div class="card">${S.bookings.length?`<table class="t"><tr><th>Code</th><th>Student</th><th>Residence</th><th>Room</th><th>Status</th><th>Payment ref.</th><th></th></tr>
+  ${S.bookings.map(b=>`<tr><td class="mono"><b>${b.code}</b></td><td>${b.name}<div style="font-size:11px;color:var(--grey)">${b.matric}</div></td><td>${resById(b.res).name}</td><td>${b.room.split('-')[1]}</td><td><span class="chip ${st[b.status][0]}">${st[b.status][1]}</span></td><td class="mono">${b.payRef||'—'}</td><td>${b.status==='confirmed'||b.status==='pending_payment'?`<button class="btn sec sm" onclick="cancelB('${b.code}')">Cancel &amp; release room</button>`:''}</td></tr>`).join('')}</table>`:`<div class="empty">No bookings yet. Hold and pay for a room on the Student Site to see it here.</div>`}</div>`;
+}
+function cancelB(code){ const b=S.bookings.find(z=>z.code===code); const x=S.rooms[b.res].find(z=>z.id===b.room); x.status='available'; b.status='cancelled'; audit('ADMIN','BOOKING_CANCELLED',`${code} · ${b.room} released`); commit(); toast('Booking cancelled · room released'); render(); }
+function vWaitlist(){
+  const byRes = S.residences.filter(r=>S.waitlist.some(w=>w.res===r.id));
+  return head('Waitlist Queue','Send room offers to queued students') + byRes.map(r=>{
+    const q = S.waitlist.filter(w=>w.res===r.id).sort((a,b)=>a.pos-b.pos); const free=S.rooms[r.id].filter(x=>x.status==='available');
+    const next = q.find(w=>w.status==='queued');
+    return `<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><div><h2>${r.name}</h2><div class="sub" style="margin:0">${q.filter(w=>w.status==='queued').length} queued · ${free.length} free room(s)</div></div>
+    <div>${free.length?`<select id="off_${r.id}">${free.map(x=>`<option value="${x.id}">Room ${x.no}</option>`).join('')}</select> <button class="btn" ${next?'':'disabled'} onclick="sendOffer('${r.id}')">Send offer to #${next?next.pos:'–'}</button>`:`<button class="btn sec" onclick="releaseOne('${r.id}')">Release a room (simulate cancellation)</button>`}</div></div>
+    <table class="t" style="margin-top:12px"><tr><th>Position</th><th>Student</th><th>Matric</th><th>Status</th><th>Offer</th></tr>
+    ${q.map(w=>`<tr><td><b>#${w.pos}</b></td><td>${w.name}</td><td class="mono">${w.matric}</td><td><span class="chip ${w.status==='offered'?'amber':w.status==='accepted'?'green':''}">${w.status}</span></td><td>${w.status==='offered'?`Room ${w.roomNo} · expires in <span class="mono" data-exp="${w.offerExpiresAt}"></span>`:w.roomNo?'Room '+w.roomNo:'—'}</td></tr>`).join('')}</table></div>`}).join('');
+}
+function releaseOne(rid){ const x=S.rooms[rid].find(z=>z.status==='maintenance')||S.rooms[rid].find(z=>z.status==='booked'); x.status='available'; audit('ADMIN','ROOM_RELEASED',x.id); commit(); toast(`Room ${x.no} is free`); render(); }
+function sendOffer(rid){
+  const roomId=document.getElementById('off_'+rid).value; const next=S.waitlist.filter(w=>w.res===rid&&w.status==='queued').sort((a,b)=>a.pos-b.pos)[0];
+  const x=S.rooms[rid].find(z=>z.id===roomId); x.status='held';
+  Object.assign(next,{status:'offered',roomId,roomNo:x.no,offerExpiresAt:Date.now()+24*3600*1000});
+  if(next.matric===S.user.matric) notify({type:'WAITLIST_OFFER',icon:'🎉',title:'You have a room offer!',text:`${resById(rid).name}, room ${x.no}. Accept within 24 hours.`,go:'#bookings'});
+  audit('ADMIN','WAITLIST_OFFER_SENT',`${next.matric} · ${roomId}`); commit(); toast(`Offer sent to ${next.name}`); render();
+}
+function vReports(){
+  const rows=S.residences.map(r=>{const rm=S.rooms[r.id];const conf=S.bookings.filter(b=>b.res===r.id&&b.status==='confirmed');return {r,total:rm.length,occ:occ(r.id),conf:conf.length,dep:conf.length*r.deposit,rev:rm.filter(x=>x.status==='booked').length*r.price};});
+  const max=Math.max(...rows.map(x=>x.occ));
+  return head('Reports','Occupancy &amp; Revenue Report',`<button class="btn" onclick="csv()">⬇ Export CSV</button>`) + `
+  <div class="card"><h2>Occupancy by college</h2><div class="sub">Semester I 2026/27 · live data</div>
+  ${rows.map(x=>`<div style="display:flex;align-items:center;gap:12px;margin:8px 0"><div style="width:230px;font-size:12.5px">${x.r.name}</div><div style="flex:1;background:var(--bg);border-radius:6px;height:18px"><div style="width:${x.occ}%;background:var(--red);height:18px;border-radius:6px"></div></div><b style="width:44px;text-align:right">${x.occ}%</b></div>`).join('')}</div>
+  <div class="card"><table class="t"><tr><th>Residence</th><th>Campus</th><th>Rooms</th><th>Occupancy</th><th>Confirmed bookings</th><th>Deposits (RM)</th><th>Monthly rent roll (RM)</th></tr>
+  ${rows.map(x=>`<tr><td>${x.r.name}</td><td>${x.r.campus}</td><td>${x.total}</td><td>${x.occ}%</td><td>${x.conf}</td><td>${x.dep}</td><td>${x.rev.toLocaleString()}</td></tr>`).join('')}
+  <tr><td><b>Total</b></td><td></td><td><b>${rows.reduce((a,x)=>a+x.total,0)}</b></td><td></td><td><b>${rows.reduce((a,x)=>a+x.conf,0)}</b></td><td><b>${rows.reduce((a,x)=>a+x.dep,0)}</b></td><td><b>${rows.reduce((a,x)=>a+x.rev,0).toLocaleString()}</b></td></tr></table></div>`;
+}
+function csv(){ const lines=['residence,campus,rooms,occupancy_pct,confirmed_bookings,deposits_rm']; S.residences.forEach(r=>{const c=S.bookings.filter(b=>b.res===r.id&&b.status==='confirmed').length; lines.push(`"${r.name}",${r.campus},${S.rooms[r.id].length},${occ(r.id)},${c},${c*r.deposit}`)}); const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([lines.join('\n')],{type:'text/csv'})); a.download='occupancy_report.csv'; a.click(); audit('ADMIN','REPORT_EXPORTED','occupancy_report.csv'); commit(); toast('occupancy_report.csv downloaded'); }
+function vModeration(){
+  return head('Community Moderation','Reported posts') + `<div class="card"><div class="warn">Planned for Sprint 3 (carried over). Shown here as a UI preview.</div>
+  ${S.reports.length?`<table class="t"><tr><th>Reported</th><th>Listing</th><th>Reason</th><th>By</th><th>Status</th><th></th></tr>${S.reports.map(p=>{const l=p.kind==='roommate'?S.roommates.find(x=>x.id===p.ref):S.carpools.find(x=>x.id===p.ref);const nm=l?(l.name||l.from+' → '+l.to):p.ref;return `<tr><td>${p.ts}</td><td>${p.kind}: <b>${nm}</b></td><td>${p.reason}</td><td class="mono">${p.by}</td><td><span class="chip ${p.status==='open'?'amber':p.status==='hidden'?'red':'green'}">${p.status}</span></td><td><button class="btn sm" onclick="mod('${p.id}','hidden')">Hide post</button> <button class="btn sec sm" onclick="mod('${p.id}','restored')">Keep / restore</button></td></tr>`}).join('')}</table>`:'<div class="empty">No reports.</div>'}</div>`;
+}
+function mod(id,st){ const p=S.reports.find(x=>x.id===id); p.status=st; audit('ADMIN','POST_'+st.toUpperCase(),p.kind+' '+p.ref); commit(); render(); }
+function vLogin(){ return `<div style="max-width:380px;margin:60px auto" class="card"><div class="eyebrow">Housing staff only</div><h2 style="margin:6px 0 14px">Sign in to /admin</h2><label class="f">Staff email</label><input style="width:100%" value="admin@hepa.utm.my"><label class="f">Password</label><input type="password" style="width:100%" value="demo-password"><button class="btn" style="width:100%;margin-top:16px" onclick="localStorage.setItem('adminIn','1');locked=false;render()">Sign in</button><div style="font-size:11px;color:var(--grey);margin-top:10px">Prototype: any values work.</div></div>`; }
+function render(){
+  const v=(location.hash||'#overview').slice(1);
+  document.getElementById('aside').innerHTML = aside(v);
+  document.getElementById('view').innerHTML = locked ? vLogin() : ({overview:vOverview,grid:vGrid,bookings:vBookings,waitlist:vWaitlist,reports:vReports,moderation:vModeration}[v]||vOverview)();
+  tickA();
+}
+function tickA(){ document.querySelectorAll('[data-exp]').forEach(el=>{const ms=+el.dataset.exp-Date.now();const h=Math.floor(ms/3600000),m=Math.floor(ms/60000)%60,s=Math.floor(ms/1000)%60;el.textContent=ms<=0?'expired':`${h}h ${String(m).padStart(2,'0')}m ${String(s).padStart(2,'0')}s`;}); }
+setInterval(tickA,1000);
+window.addEventListener('hashchange',render); render();
+</script>
+</body>
+</html>
